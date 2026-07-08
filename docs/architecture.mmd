@@ -1,0 +1,65 @@
+flowchart TB
+    subgraph SRC["Source layer - trusted and sensitive-trusted zones"]
+        S1[tb_leads + tb_leads_address<br/>+ tb_leads_optin + tb_leads_phone]
+        S2[tb_customers + tb_customers_address<br/>+ tb_customers_contact]
+        S3[tb_partner_billing<br/>sell-through view]
+        S4[tb_public_business_registry<br/>national CNPJ dataset]
+        S5[tb_ecom_consumer]
+        S6[tb_reseller_eud + tb_reseller_bot]
+        S7[tb_marketplace_business + PJ/PF/<br/>address/state/phone/employee/user]
+        S8[tb_loyalty_participants<br/>+ tb_identity_master]
+        S9[tb_ecom_customers]
+        S10[tb_geo_identifier]
+    end
+
+    subgraph PRC["Stored procedure - EXECUTE IMMEDIATE per CTE"]
+        C1[1 tmp_leads<br/>regex CPF/CNPJ + QUALIFY]
+        C2[2 tmp_customers<br/>UDF CPF/CNPJ + QUALIFY]
+        C3[3 tmp_partner_st]
+        C4[4 tmp_union_leads_customers<br/>ARRAY_AGG STRUCT LIMIT 1]
+        C5[5 tmp_union_customers_partner]
+        C6[6 tmp_public_business_registry<br/>CLUSTER BY email, cnpj]
+        C7[7 tmp_ecom_consumer<br/>CLUSTER BY email, cpf]
+        C8[8 tmp_enrichment_step_1<br/>cascading COALESCE + QUALIFY]
+        C9[9 tmp_reseller_eud/bot]
+        C10[10 tmp_enrichment_reseller]
+        C11[11 tmp_marketplace<br/>SAFE.DATE]
+        C12[12 tmp_loyalty]
+        C13[13 tmp_enrichment_marketplace_loyalty]
+        C14[14 tmp_ecom_dedup<br/>ARRAY_AGG top-1]
+        C15[15 tmp_phonebook_treatments<br/>NORMALIZE NFD + SPLIT/ARRAY_SLICE]
+        C16[16 tmp_phonebook_final<br/>join geo identifier]
+        C17[17 tmp_unified_record<br/>composite key email pipe cpf pipe cnpj]
+    end
+
+    TGT[(tb_unified_customer_record)]
+    LOG[(prc_log_exec_sensitive)]
+
+    S1 --> C1
+    S2 --> C2
+    S3 --> C3
+    C1 --> C4
+    C2 --> C4
+    C3 --> C5
+    C4 --> C5
+    C5 --> C8
+    S4 --> C6
+    S5 --> C7
+    C6 --> C8
+    C7 --> C8
+    C8 --> C10
+    S6 --> C9
+    C9 --> C10
+    C10 --> C13
+    S7 --> C11
+    S8 --> C12
+    C11 --> C13
+    C12 --> C13
+    S9 --> C14
+    C13 --> C14
+    C14 --> C15
+    S10 --> C16
+    C15 --> C16
+    C16 --> C17
+    C17 -->|MERGE WHEN MATCHED / NOT MATCHED| TGT
+    PRC -->|prc_log_exec + row_count + error.message| LOG
